@@ -64,7 +64,7 @@ Notifications declares its RabbitMQ objects from code at start-up (`RabbitConfig
 
 | Object | Name | Notes |
 |---|---|---|
-| Exchange (Tickets) | `tickets-events` | `topic`, durable; Tickets publishes `TICKETS_ISSUED` here |
+| Exchange (Tickets) | `tickets-events` | `direct` (like the other exchanges of the project), durable; Tickets publishes `TICKETS_ISSUED` here |
 | Queue | `notifications.tickets-issued` | bound to `tickets-events` with routing key `tickets.issued` |
 | Dead letter exchange | `notifications.dlx` | `direct` |
 | Dead letter queue | `notifications.tickets-issued.dlq` | messages Notifications gave up on, kept for inspection |

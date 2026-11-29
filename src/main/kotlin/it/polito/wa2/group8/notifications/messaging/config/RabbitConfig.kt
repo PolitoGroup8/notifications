@@ -5,7 +5,6 @@ import org.springframework.amqp.core.BindingBuilder
 import org.springframework.amqp.core.DirectExchange
 import org.springframework.amqp.core.Queue
 import org.springframework.amqp.core.QueueBuilder
-import org.springframework.amqp.core.TopicExchange
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter
 import org.springframework.amqp.support.converter.MessageConverter
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -17,7 +16,7 @@ import tools.jackson.databind.json.JsonMapper
  * RabbitMQ topology of Notifications, declared from code: Spring's RabbitAdmin creates these
  * objects on the broker at the first connection, if they do not exist yet.
  *
- *   tickets-events (topic) --tickets.issued--> notifications.tickets-issued --> listener
+ *   tickets-events (direct) --tickets.issued--> notifications.tickets-issued --> listener
  *                                                      |
  *                                         rejected (x-dead-letter-exchange)
  *                                                      v
@@ -25,7 +24,9 @@ import tools.jackson.databind.json.JsonMapper
  *
  * As a consumer, Notifications owns its queue and its binding. It also declares the Tickets
  * exchange so that the binding can be created even before Tickets runs: the declaration is
- * idempotent, as long as Tickets declares it with the same type (topic) and durability.
+ * idempotent, as long as everyone declares it with the same type (direct, like the other
+ * exchanges of the project: payments-events, orders-events) and durability; with a different
+ * type RabbitMQ refuses the declaration (PRECONDITION_FAILED) and the consumer does not start.
  */
 @Configuration
 @EnableConfigurationProperties(MessagingProperties::class)
@@ -45,8 +46,8 @@ class RabbitConfig(
     // ---- Tickets -> Notifications ----
 
     @Bean
-    fun ticketsExchange(): TopicExchange =
-        TopicExchange(properties.ticketsExchange, true, false)
+    fun ticketsExchange(): DirectExchange =
+        DirectExchange(properties.ticketsExchange, true, false)
 
     /**
      * Durable queue (RabbitMQ 4 refuses transient non-exclusive queues). A message that the
