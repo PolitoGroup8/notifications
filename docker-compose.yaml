@@ -1,4 +1,5 @@
-# Local infrastructure of the notifications service: its own PostgreSQL and a pgAdmin.
+# Local infrastructure of the notifications service: its own PostgreSQL, a pgAdmin and
+# Mailpit, a fake mail server that keeps every email instead of delivering it.
 # The application itself runs on the host (IntelliJ or ./gradlew bootRun).
 # RabbitMQ is started from the rabbitMQ repository.
 
@@ -35,6 +36,17 @@ services:
     depends_on:
       notifications-db:
         condition: service_healthy
+
+  # Development mail server: receives on 1025 (SMTP), shows the emails at
+  # http://localhost:8025. Reachable only from this machine: the emails contain the
+  # customers' data. Emails are kept in memory, lost when the container stops.
+  notifications-mailpit:
+    image: axllent/mailpit:v1.33.1
+    container_name: notifications-mailpit
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    restart: unless-stopped
 
 # Names prefixed with the service, so they do not collide with the volumes of the other
 # services when the compose files are combined (configuration repository).

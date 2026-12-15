@@ -7,9 +7,8 @@ import org.springframework.stereotype.Component
 /**
  * Development sender: writes the email to the log instead of sending it.
  *
- * Active when notifications.email.sender = log (the default). A real sender (e.g. SMTP to
- * Mailpit) will be another EmailSender enabled by a different value of the same property,
- * so exactly one of them exists at a time.
+ * Active when notifications.email.sender = log (the default). SmtpEmailSender is enabled by
+ * another value of the same property, so exactly one of them exists at a time.
  *
  * Only for local development: it logs the recipient and the content of the email.
  */
