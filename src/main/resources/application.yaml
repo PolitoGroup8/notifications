@@ -26,6 +26,27 @@ spring:
           max-retries: 2
           initial-interval: 1s
           multiplier: 2
+  mail:
+    # SMTP server, used only when notifications.email.sender is "smtp".
+    # The defaults are Mailpit of docker-compose.yaml.
+    host: ${NOTIFICATIONS_SMTP_HOST:localhost}
+    port: ${NOTIFICATIONS_SMTP_PORT:1025}
+    username: ${NOTIFICATIONS_SMTP_USERNAME:}
+    password: ${NOTIFICATIONS_SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          # Login and encryption: off for Mailpit, on for a real server (e.g. Gmail).
+          # "required" refuses to send, instead of sending in clear, if the server has no TLS.
+          auth: ${NOTIFICATIONS_SMTP_SECURE:false}
+          starttls:
+            enable: ${NOTIFICATIONS_SMTP_SECURE:false}
+            required: ${NOTIFICATIONS_SMTP_SECURE:false}
+          # Without these the client waits forever for a server that does not answer, and the
+          # sending job keeps its database transaction open meanwhile (milliseconds).
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
 notifications:
   messaging:
@@ -41,9 +62,11 @@ notifications:
     # does not answer in time counts as down, so the endpoint answers 503 quickly.
     check-timeout: 2s
   email:
-    # How emails leave the service: "log" writes them to the log (development).
-    # A real SMTP sender (e.g. Mailpit) will be selected here.
-    sender: log
+    # How emails leave the service: "log" writes them to the log, "smtp" sends them through
+    # the server in spring.mail above.
+    sender: ${NOTIFICATIONS_EMAIL_SENDER:log}
+    # Sender address shown to the customer. Gmail requires the address of its own account.
+    from: ${NOTIFICATIONS_EMAIL_FROM:no-reply@ticketing.example}
     dispatch:
       scheduler:
         enabled: true

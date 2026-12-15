@@ -35,6 +35,9 @@ dependencies {
     // RabbitMQ: consumer of the TicketsIssued events
     implementation("org.springframework.boot:spring-boot-starter-amqp")
 
+    // email: sends through an SMTP server (Mailpit in development)
+    implementation("org.springframework.boot:spring-boot-starter-mail")
+
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

@@ -4,8 +4,8 @@ Sends the confirmation email to the customer when the tickets of an order have b
 
 - **Stack:** Kotlin 2.3, Spring Boot 4.1, PostgreSQL 17, RabbitMQ.
 - **Input:** the `TICKETS_ISSUED` event published by Tickets on RabbitMQ (asynchronous only).
-- **Output:** an email to the customer. For now the email is written to the log; a real
-  SMTP server (e.g. Mailpit in docker compose) can be plugged in later by configuration only.
+- **Output:** an email to the customer, sent through an SMTP server: Mailpit (in docker
+  compose) in development, a real one by changing only the configuration. See [Email](#email).
 
 ## Running the project locally
 
@@ -19,7 +19,7 @@ Requirements: Docker running, JDK 21 (Gradle is downloaded by the wrapper).
    Copy-Item .env.example .env
    ```
 
-3. Start the database (PostgreSQL + pgAdmin):
+3. Start the database (PostgreSQL + pgAdmin) and Mailpit:
 
    ```powershell
    docker compose up -d
@@ -40,6 +40,7 @@ Requirements: Docker running, JDK 21 (Gradle is downloaded by the wrapper).
 | Application | `http://localhost:8082` |
 | PostgreSQL | `localhost:5434` |
 | pgAdmin | `http://localhost:5052` (server host: `notifications-db`) |
+| Mailpit (emails received) | `http://localhost:8025` |
 
 ## Health
 
@@ -115,8 +116,8 @@ Required: `type` (`TICKETS_ISSUED`), `version` (`1`), `data.orderId`, `data.cust
 `customerName` only when known), and unknown fields are ignored, so Tickets can add fields
 without breaking Notifications.
 
-`qrObjectKey` is read but not used yet: the email is written to the log, so the QR images
-(in the private RustFS bucket of Tickets) are not attached.
+`qrObjectKey` is read but not used yet: the QR images (in the private RustFS bucket of
+Tickets) are not attached to the email.
 
 ## Sending job
 
@@ -129,9 +130,6 @@ whose `next_attempt_at` has passed, oldest first, **one email per transaction**:
 3. success → `SENT` with `sent_at`; failure → `attempts + 1`, `last_error`, and
    `next_attempt_at` moved later (30 s, 1 min, 2 min, 4 min); after the 5th failed attempt → `FAILED`;
 4. commit.
-
-For now the sender writes the email to the log (`notifications.email.sender: log`); an SMTP
-sender (Mailpit) will be selected with the same property.
 
 The mail server is not part of the database transaction: if the service stops after sending
 an email and before the commit, that email is sent again at restart (at-least-once delivery).
@@ -146,13 +144,39 @@ be used as `Message-ID`, so the two copies are recognisable as the same message.
 | `max-attempts` | `5` | attempts per email, the first one included |
 | `initial-backoff`, `multiplier`, `max-backoff` | `30s`, `2`, `30m` | waits between attempts |
 
+## Email
+
+`NOTIFICATIONS_EMAIL_SENDER` in `.env` selects how emails leave the service:
+
+| Value | Effect |
+|---|---|
+| `log` (default if missing) | the email is only written to the log |
+| `smtp` | the email is sent through the SMTP server of the variables below |
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NOTIFICATIONS_SMTP_HOST`, `NOTIFICATIONS_SMTP_PORT` | `localhost`, `1025` | SMTP server (the default is Mailpit) |
+| `NOTIFICATIONS_EMAIL_FROM` | `no-reply@ticketing.example` | sender address |
+| `NOTIFICATIONS_SMTP_SECURE` | `false` | `true` = login and mandatory encryption (STARTTLS) |
+| `NOTIFICATIONS_SMTP_USERNAME`, `NOTIFICATIONS_SMTP_PASSWORD` | empty | login, only with `SECURE=true` |
+
+**Mailpit** (started by `docker compose up -d`) accepts every email without delivering it, and
+shows it at `http://localhost:8025`: no email can reach a real person by mistake.
+
+**A real server**, e.g. Gmail: host `smtp.gmail.com`, port `587`, `SECURE=true`, the Gmail
+address as username and sender, and an *app password* (not the account password) as password.
+Only in the local `.env`, never committed.
+
+If the server is down or refuses the email, the sending job tries again later. `SENT` means
+that the server has accepted the email, not that the customer has received it.
+
 ## Tests
 
 ```powershell
 .\gradlew.bat test
 ```
 
-The tests start their own PostgreSQL and RabbitMQ with Testcontainers (profile `test`):
+The tests start their own PostgreSQL, RabbitMQ and Mailpit with Testcontainers (profile `test`):
 Docker must be running, the `.env` file is not needed.
 
 ### Continuous integration
