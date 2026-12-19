@@ -22,6 +22,8 @@ interface EmailNotificationsRepositoryCustom {
      * instead of an error, so the surrounding transaction stays usable. Atomic: two events for
      * the same order handled at the same time cannot both insert.
      * status, attempts, next_attempt_at and created_at take the column defaults (PENDING, 0, now).
+     *
+     * @param ticketsPdf content of the tickets PDF as JSON (column tickets_pdf), null for no attachment.
      */
     fun insertIfNoEmailForOrder(
         incomingMessageId: UUID,
@@ -29,6 +31,7 @@ interface EmailNotificationsRepositoryCustom {
         recipient: String,
         subject: String,
         body: String,
+        ticketsPdf: String? = null,
     ): UUID?
 }
 
@@ -42,15 +45,16 @@ class EmailNotificationsRepositoryCustomImpl(
         recipient: String,
         subject: String,
         body: String,
+        ticketsPdf: String?,
     ): UUID? =
         jdbc.query(
             """
-            INSERT INTO email_notifications (incoming_message_id, order_id, recipient, subject, body)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO email_notifications (incoming_message_id, order_id, recipient, subject, body, tickets_pdf)
+            VALUES (?, ?, ?, ?, ?, ?::jsonb)
             ON CONFLICT (order_id) DO NOTHING
             RETURNING id
             """.trimIndent(),
             { rs, _ -> rs.getObject("id", UUID::class.java) },
-            incomingMessageId, orderId, recipient, subject, body,
+            incomingMessageId, orderId, recipient, subject, body, ticketsPdf,
         ).firstOrNull()
 }

@@ -19,9 +19,11 @@ class LoggingEmailSender : EmailSender {
     private val logger = LoggerFactory.getLogger(LoggingEmailSender::class.java)
 
     override fun send(email: OutgoingEmail) {
+        // Attachments: only name, type and size. The tickets PDF contains the QR codes,
+        // the credentials to enter, which must never end up in a log.
         logger.info(
-            "EMAIL (not really sent: log sender)\nMessage-ID: {}\nTo: {}\nSubject: {}\n\n{}",
-            email.id, email.recipient, email.subject, email.body,
+            "EMAIL (not really sent: log sender)\nMessage-ID: {}\nTo: {}\nSubject: {}\nAttachments: {}\n\n{}",
+            email.id, email.recipient, email.subject, email.attachments.ifEmpty { "none" }, email.body,
         )
     }
 }

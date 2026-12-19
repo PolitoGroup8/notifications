@@ -5,6 +5,8 @@ import it.polito.wa2.group8.notifications.db.EmailStatus
 import it.polito.wa2.group8.notifications.messaging.config.MessagingProperties
 import it.polito.wa2.group8.notifications.messaging.dto.TicketsIssuedData
 import it.polito.wa2.group8.notifications.messaging.dto.TicketsIssuedMessage
+import it.polito.wa2.group8.notifications.pdf.PdfTicket
+import it.polito.wa2.group8.notifications.pdf.TicketsPdfContent
 import it.polito.wa2.group8.notifications.repository.EmailNotificationsRepository
 import it.polito.wa2.group8.notifications.repository.IncomingMessagesRepository
 import it.polito.wa2.group8.notifications.service.InvalidEventException
@@ -25,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
+import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -47,6 +50,7 @@ class TicketsIssuedListenerTest {
     @Autowired private lateinit var incomingMessagesRepository: IncomingMessagesRepository
     @Autowired private lateinit var jdbc: JdbcTemplate
     @Autowired private lateinit var ticketsIssuedHandler: TicketsIssuedHandler
+    @Autowired private lateinit var jsonMapper: JsonMapper
 
     private val timeout = Duration.ofSeconds(10)
 
@@ -74,6 +78,19 @@ class TicketsIssuedListenerTest {
         assertEquals(EmailStatus.PENDING, email.status)
         assertEquals(0, email.attempts)
         assertEquals(1, incomingMessagesRepository.count())
+
+        // What the sending job needs to build the PDF: the QR key, not the image.
+        val pdf = jsonMapper.readValue(email.ticketsPdf, TicketsPdfContent::class.java)
+        assertEquals("ord-1", pdf.orderId)
+        assertEquals("Concerto X", pdf.event?.title)
+        assertEquals(PdfTicket("tkt-1", "tickets/tkt-1/qr.png", "E14", "Platea"), pdf.tickets.single())
+    }
+
+    @Test
+    fun `a ticket without its QR key ends in the dead letter queue`() {
+        publish(ticketsIssuedJson(eventId = "evt-no-qr", orderId = "ord-no-qr", qrObjectKey = null))
+
+        assertDeadLettered()
     }
 
     @Test
@@ -213,10 +230,12 @@ class TicketsIssuedListenerTest {
         version: Int = 1,
         email: String = "mario@example.com",
         customerName: String? = "Mario Rossi",
+        qrObjectKey: String? = "tickets/tkt-1/qr.png",
     ): String {
         val eventIdField = if (eventId != null) "\"eventId\": \"$eventId\"," else ""
         // Tickets adds customerName only when it is known
         val customerNameField = if (customerName != null) "\"customerName\": \"$customerName\"," else ""
+        val qrObjectKeyField = if (qrObjectKey != null) "\"qrObjectKey\": \"$qrObjectKey\"," else ""
         return """
             {
               $eventIdField
@@ -235,7 +254,7 @@ class TicketsIssuedListenerTest {
                   "venueCity": "Torino"
                 },
                 "tickets": [
-                  { "ticketId": "tkt-1", "qrObjectKey": "tickets/tkt-1/qr.png",
+                  { "ticketId": "tkt-1", $qrObjectKeyField
                     "seatLabel": "E14", "sector": "Platea" }
                 ],
                 "someFutureField": "ignored by the tolerant reader"

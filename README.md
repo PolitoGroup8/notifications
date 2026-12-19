@@ -6,14 +6,19 @@ Sends the confirmation email to the customer when the tickets of an order have b
 - **Input:** the `TICKETS_ISSUED` event published by Tickets on RabbitMQ (asynchronous only).
 - **Output:** an email to the customer, sent through an SMTP server: Mailpit (in docker
   compose) in development, a real one by changing only the configuration. See [Email](#email).
+  Attached, a PDF with one page per ticket and its QR code, read from the RustFS bucket of
+  Tickets. See [Tickets PDF](#tickets-pdf).
 
 ## Running the project locally
 
 Requirements: Docker running, JDK 21 (Gradle is downloaded by the wrapper).
 
-1. Start RabbitMQ from the `rabbitMQ` repository (`docker compose up -d` there).
+1. Start RabbitMQ from the `rabbitMQ` repository (`docker compose up -d` there), and RustFS
+   from the `tickets` repository (`docker compose up -d rustfs rustfs-init` there, or the whole
+   Tickets service), which holds the QR images.
 2. In this repository, create the `.env` file from the template and fill in the values.
-   `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS` must match `rabbitMQ/.env`.
+   `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS` must match `rabbitMQ/.env`, the `RUSTFS_*`
+   variables must match `tickets/.env`.
 
    ```powershell
    Copy-Item .env.example .env
@@ -116,8 +121,9 @@ Required: `type` (`TICKETS_ISSUED`), `version` (`1`), `data.orderId`, `data.cust
 `customerName` only when known), and unknown fields are ignored, so Tickets can add fields
 without breaking Notifications.
 
-`qrObjectKey` is read but not used yet: the QR images (in the private RustFS bucket of
-Tickets) are not attached to the email.
+Every ticket must have its `qrObjectKey`, the key of its QR image in the RustFS bucket of
+Tickets: a ticket without it could not be used to enter, so the event is rejected (dead letter
+queue).
 
 ## Sending job
 
@@ -126,7 +132,7 @@ whose `next_attempt_at` has passed, oldest first, **one email per transaction**:
 
 1. lock the next due email with `SELECT ... FOR UPDATE SKIP LOCKED` (a second instance of
    Notifications skips it and takes another one, so no email is sent by two jobs at once);
-2. hand it to the `EmailSender`;
+2. build the tickets PDF (QR images downloaded from RustFS) and hand the email to the `EmailSender`;
 3. success → `SENT` with `sent_at`; failure → `attempts + 1`, `last_error`, and
    `next_attempt_at` moved later (30 s, 1 min, 2 min, 4 min); after the 5th failed attempt → `FAILED`;
 4. commit.
@@ -170,13 +176,39 @@ Only in the local `.env`, never committed.
 If the server is down or refuses the email, the sending job tries again later. `SENT` means
 that the server has accepted the email, not that the customer has received it.
 
+## Tickets PDF
+
+The confirmation email carries `biglietti-<orderId>.pdf`: one A4 page per ticket, with the
+event, the date, the place, sector and seat, the holder and the QR code to show at the entrance.
+
+- When the event is accepted, Notifications stores **what** the PDF will show (column
+  `tickets_pdf`): event, seats and, for every ticket, the `qrObjectKey`. Not the images.
+- The sending job builds the PDF **at every attempt**: it downloads the QR images from RustFS
+  (S3 API, read only), draws the pages (Apache PDFBox) and attaches the file. If RustFS is down
+  or an image is missing, the attempt fails and is retried like an SMTP failure: the email
+  never leaves without its tickets.
+- The QR code is the credential that lets its holder in: Notifications keeps no copy of the
+  images or of the PDF, and the log sender writes only name and size of the attachment.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RUSTFS_ENDPOINT` | `http://localhost:9000` | RustFS S3 API (in docker compose: `http://rustfs:9000`) |
+| `RUSTFS_BUCKET` | `ticket-qr` | bucket where Tickets uploads the QR images |
+| `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | none, required | credentials, the same as in `tickets/.env` |
+
+The PDF uses the standard PDF font (Helvetica): accented Latin letters are printed, any other
+character (e.g. Chinese, emoji) becomes `?`.
+
+To try it by hand without Tickets, upload a PNG to the bucket from the RustFS console
+(`http://localhost:9001`) under the key used in the message, e.g. `tickets/<ticketId>/qr.png`.
+
 ## Tests
 
 ```powershell
 .\gradlew.bat test
 ```
 
-The tests start their own PostgreSQL, RabbitMQ and Mailpit with Testcontainers (profile `test`):
+The tests start their own PostgreSQL, RabbitMQ, Mailpit and RustFS with Testcontainers (profile `test`):
 Docker must be running, the `.env` file is not needed.
 
 ### Continuous integration
@@ -227,6 +259,7 @@ event (same `eventId`) and the same order (different `eventId`).
 | `incoming_message_id` | FK to the event that generated the email |
 | `order_id` | order the email refers to |
 | `recipient`, `subject`, `body` | the email (lengths as in `EmailRequest` of `notifications.yaml`) |
+| `tickets_pdf` | what the attached PDF shows (JSONB: event, seats, `qrObjectKey` of each ticket), `NULL` = no attachment |
 | `status` | `PENDING`, `SENT`, `FAILED` |
 | `attempts` | sending attempts made so far |
 | `last_error` | error of the last failed attempt |

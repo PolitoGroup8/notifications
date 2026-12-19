@@ -3,6 +3,7 @@ package it.polito.wa2.group8.notifications.dispatch
 import it.polito.wa2.group8.notifications.db.EmailStatus
 import it.polito.wa2.group8.notifications.email.EmailSender
 import it.polito.wa2.group8.notifications.email.OutgoingEmail
+import it.polito.wa2.group8.notifications.pdf.TicketsPdfAttachments
 import it.polito.wa2.group8.notifications.repository.EmailNotificationsRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -24,8 +25,8 @@ enum class DispatchOutcome {
 /**
  * Sends the PENDING emails, ONE PER TRANSACTION.
  *
- * Each call: lock the next due email (FOR UPDATE SKIP LOCKED), send it, record the result,
- * commit. The changes to the entity are saved at commit by JPA dirty checking, no save() needed.
+ * Each call: lock the next due email (FOR UPDATE SKIP LOCKED), build its attachment (the
+ * tickets PDF, with the QR images downloaded from RustFS), send it, record the result, commit. The changes to the entity are saved at commit by JPA dirty checking, no save() needed.
  *
  * Why one email per transaction and not the whole batch in one: a mail server is not part of
  * the database transaction. If the service stops after sending and before the commit, the row
@@ -33,13 +34,15 @@ enum class DispatchOutcome {
  * after every email limits this to a single email, instead of every email of the batch.
  *
  * A sending error is caught and recorded, so the transaction still commits: the row keeps
- * the new attempt count, the error and the time of the next attempt.
+ * the new attempt count, the error and the time of the next attempt. An error while building
+ * the PDF (RustFS down, QR image missing) counts as a failed attempt in the same way.
  */
 @Service
 class EmailDispatcher(
     private val emailNotificationsRepository: EmailNotificationsRepository,
     private val emailSender: EmailSender,
     private val retryPolicy: RetryPolicy,
+    private val ticketsPdfAttachments: TicketsPdfAttachments,
 ) {
 
     private val logger = LoggerFactory.getLogger(EmailDispatcher::class.java)
@@ -52,7 +55,8 @@ class EmailDispatcher(
 
         email.attempts += 1
         return try {
-            emailSender.send(OutgoingEmail(email.id, email.recipient, email.subject, email.body))
+            val attachments = listOfNotNull(email.ticketsPdf?.let(ticketsPdfAttachments::create))
+            emailSender.send(OutgoingEmail(email.id, email.recipient, email.subject, email.body, attachments))
             email.status = EmailStatus.SENT
             email.sentAt = OffsetDateTime.now()
             email.lastError = null
