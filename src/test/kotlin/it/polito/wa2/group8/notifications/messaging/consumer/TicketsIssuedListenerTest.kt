@@ -31,6 +31,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -205,12 +206,25 @@ class TicketsIssuedListenerTest {
         assertEquals(0, incomingMessagesRepository.count())
     }
 
-    /** The rejected message reaches the DLQ, and nothing was written to the database. */
+    @Test
+    fun `the queue is declared exactly as Tickets and the rabbitMQ repository declare it`() {
+        assertEquals("notifications.ticket-issued", properties.ticketsIssuedQueue)
+
+        // Durable, no arguments. If our queue had different arguments, RabbitMQ would refuse this
+        // declaration (PRECONDITION_FAILED) and the call would throw: in the real system it would
+        // be the service that starts second to fail.
+        rabbitTemplate.execute { channel ->
+            channel.queueDeclare(properties.ticketsIssuedQueue, true, false, false, emptyMap())
+        }
+    }
+
+    /** The message reaches the DLQ with the reason, and nothing was written to the database. */
     private fun assertDeadLettered() {
         val dead: Message = await atMost timeout untilNotNull {
             rabbitTemplate.receive(properties.ticketsIssuedDlq, 200)
         }
         assertTrue(dead.body.isNotEmpty())
+        assertNotNull(dead.messageProperties.headers["x-exception-message"])
         assertEquals(0, emailNotificationsRepository.count())
         assertEquals(0, incomingMessagesRepository.count())
     }
