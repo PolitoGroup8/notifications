@@ -71,9 +71,9 @@ Notifications declares its RabbitMQ objects from code at start-up (`RabbitConfig
 | Object | Name | Notes |
 |---|---|---|
 | Exchange (Tickets) | `tickets-events` | `direct` (like the other exchanges of the project), durable; Tickets publishes `TICKETS_ISSUED` here |
-| Queue | `notifications.tickets-issued` | bound to `tickets-events` with routing key `tickets.issued` |
+| Queue | `notifications.ticket-issued` | bound to `tickets-events` with routing key `tickets.issued`; declared in the same way by Tickets and by the `rabbitMQ` repository, so no event is lost if they start first |
 | Dead letter exchange | `notifications.dlx` | `direct` |
-| Dead letter queue | `notifications.tickets-issued.dlq` | messages Notifications gave up on, kept for inspection |
+| Dead letter queue | `notifications.ticket-issued.dlq` | messages Notifications gave up on, kept for inspection |
 
 Names can be changed in `application.yaml` (`notifications.messaging.*`).
 
@@ -84,7 +84,7 @@ What happens to a `TICKETS_ISSUED` message:
 | Valid, first delivery | event recorded in `incoming_messages` + email `PENDING` in `email_notifications`, in one transaction |
 | Same `eventId` again | recognised as duplicate, nothing created, message acknowledged |
 | Different `eventId`, but the order already has its email | event recorded, no second email (one email per order), message acknowledged |
-| Not valid JSON, unsupported `type`/`version`, missing or invalid `orderId`/`customerEmail` | rejected, moved to the dead letter queue |
+| Not valid JSON, unsupported `type`/`version`, missing or invalid `orderId`/`customerEmail` | moved to the dead letter queue |
 | Temporary error (e.g. database unavailable) | retried in the listener (3 attempts), then moved to the dead letter queue |
 
 ### Message format

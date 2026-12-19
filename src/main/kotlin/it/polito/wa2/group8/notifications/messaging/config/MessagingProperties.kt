@@ -8,7 +8,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties
  *
  * @property ticketsExchange        exchange on which Tickets publishes its events.
  * @property ticketsIssuedRoutingKey routing key of the TicketsIssued events.
- * @property ticketsIssuedQueue     queue of Notifications that receives TicketsIssued.
+ * @property ticketsIssuedQueue     queue of Notifications that receives TicketsIssued. Tickets and the
+ *                                  rabbitMQ repository declare it too, with this same name.
  * @property deadLetterExchange     exchange receiving the messages Notifications gives up on.
  * @property ticketsIssuedDlq       dead letter queue: rejected TicketsIssued messages, kept for inspection.
  */
@@ -16,7 +17,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 data class MessagingProperties(
     val ticketsExchange: String = "tickets-events",
     val ticketsIssuedRoutingKey: String = "tickets.issued",
-    val ticketsIssuedQueue: String = "notifications.tickets-issued",
+    val ticketsIssuedQueue: String = "notifications.ticket-issued",
     val deadLetterExchange: String = "notifications.dlx",
-    val ticketsIssuedDlq: String = "notifications.tickets-issued.dlq",
+    val ticketsIssuedDlq: String = "notifications.ticket-issued.dlq",
 )

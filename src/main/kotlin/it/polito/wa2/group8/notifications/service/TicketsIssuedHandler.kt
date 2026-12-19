@@ -25,8 +25,8 @@ enum class HandleOutcome {
 
 /**
  * The event cannot be processed, now or ever (unsupported type/version, missing or invalid
- * fields). Extends AmqpRejectAndDontRequeueException: the message is not put back in the
- * queue, so the broker moves it to the dead letter queue.
+ * fields). Extends AmqpRejectAndDontRequeueException: the message is never put back in the
+ * queue, and ends in the dead letter queue (RabbitConfig, deadLetterRecoverer).
  */
 class InvalidEventException(message: String) : AmqpRejectAndDontRequeueException(message)
 

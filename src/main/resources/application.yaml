@@ -21,7 +21,7 @@ spring:
         default-requeue-rejected: false
         retry:
           # A failing message is retried in the listener a few times (e.g. database briefly
-          # unavailable), then rejected: the broker moves it to the dead letter queue.
+          # unavailable), then moved to the dead letter queue (RabbitConfig, deadLetterRecoverer).
           enabled: true
           max-retries: 2
           initial-interval: 1s
@@ -53,10 +53,10 @@ notifications:
     # Exchange and routing key on which Tickets publishes TICKETS_ISSUED.
     tickets-exchange: tickets-events
     tickets-issued-routing-key: tickets.issued
-    # Owned by Notifications.
-    tickets-issued-queue: notifications.tickets-issued
+    # Read by Notifications. Tickets and the rabbitMQ repository declare this queue too.
+    tickets-issued-queue: notifications.ticket-issued
     dead-letter-exchange: notifications.dlx
-    tickets-issued-dlq: notifications.tickets-issued.dlq
+    tickets-issued-dlq: notifications.ticket-issued.dlq
   health:
     # Time limit of each check of GET /api/v1/health (database, broker): a dependency that
     # does not answer in time counts as down, so the endpoint answers 503 quickly.

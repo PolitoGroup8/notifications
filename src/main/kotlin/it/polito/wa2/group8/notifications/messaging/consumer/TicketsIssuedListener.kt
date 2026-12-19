@@ -13,9 +13,9 @@ import org.springframework.stereotype.Component
  * Kept thin on purpose: it only adapts the AMQP message to the handler. How a failure is
  * treated depends on how this method ends:
  *  - returns normally            -> the message is acknowledged and removed from the queue;
- *  - throws InvalidEventException -> rejected without requeue: it goes to the dead letter queue;
- *  - throws anything else        -> retried a few times (spring.rabbitmq.listener.simple.retry),
- *                                   then rejected and moved to the dead letter queue.
+ *  - throws                      -> retried a few times (spring.rabbitmq.listener.simple.retry),
+ *                                   then moved to the dead letter queue (RabbitConfig,
+ *                                   deadLetterRecoverer). Never put back in this queue.
  * A body that is not valid JSON for TicketsIssuedMessage fails before this method is called,
  * during the conversion, and ends in the dead letter queue as well.
  */
