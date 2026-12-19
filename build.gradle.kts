@@ -38,6 +38,19 @@ dependencies {
     // email: sends through an SMTP server (Mailpit in development)
     implementation("org.springframework.boot:spring-boot-starter-mail")
 
+    // QR images: downloaded from the RustFS bucket of Tickets through its S3 API.
+    // Only the blocking client over the JDK HTTP connection: the default Apache and Netty
+    // HTTP clients of the SDK are not needed.
+    implementation(platform("software.amazon.awssdk:bom:2.61.2"))
+    implementation("software.amazon.awssdk:s3") {
+        exclude(group = "software.amazon.awssdk", module = "apache-client")
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation("software.amazon.awssdk:url-connection-client")
+
+    // PDF attached to the email: one page per ticket, with its QR code
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
+
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

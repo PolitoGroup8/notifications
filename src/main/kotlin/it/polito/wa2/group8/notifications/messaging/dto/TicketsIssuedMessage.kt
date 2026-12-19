@@ -62,7 +62,8 @@ data class EventInfo(
  * One issued ticket. Only what the email uses is read.
  *
  * @property qrObjectKey key of the QR image in the private RustFS bucket of Tickets
- *                       (tickets/<ticketId>/qr.png). Not used yet: kept for the attachments.
+ *                       (tickets/<ticketId>/qr.png): required, the image goes in the PDF attached
+ *                       to the email.
  * @property sector      name of the sector (e.g. "platea").
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

@@ -16,8 +16,7 @@ data class ComposedEmail(
  * Builds the confirmation email from the data of a TicketsIssued event.
  *
  * Pure function of its input (no I/O): easy to unit test and to change.
- * Plain text only: the QR codes (qrObjectKey of each ticket, in the RustFS bucket of
- * Tickets) are not attached yet.
+ * Plain text only: the QR codes are in the PDF that the sending job attaches (TicketsPdfAttachments).
  */
 @Component
 class EmailComposer {
@@ -52,6 +51,9 @@ class EmailComposer {
                 appendLine()
             }
 
+            if (data.tickets.isNotEmpty()) {
+                appendLine("In allegato trovi il PDF con un QR code per ogni biglietto: mostralo all'ingresso.")
+            }
             appendLine("Puoi consultare i tuoi biglietti nella tua area personale.")
         }
 

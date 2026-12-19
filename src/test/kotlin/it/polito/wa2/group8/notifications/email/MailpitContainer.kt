@@ -35,12 +35,19 @@ class MailpitContainer : GenericContainer<MailpitContainer>("axllent/mailpit:v1.
         call("DELETE", "/api/v1/messages")
     }
 
-    private fun call(method: String, path: String): String {
+    /** The bytes of an attachment: [email] as returned by [receivedEmails], [partId] from its "Attachments". */
+    fun attachment(email: JsonNode, partId: String): ByteArray =
+        send("GET", "/api/v1/message/${email.get("ID").asString()}/part/$partId", HttpResponse.BodyHandlers.ofByteArray())
+
+    private fun call(method: String, path: String): String =
+        send(method, path, HttpResponse.BodyHandlers.ofString())
+
+    private fun <T> send(method: String, path: String, bodyHandler: HttpResponse.BodyHandler<T>): T {
         val request = HttpRequest.newBuilder(URI.create("http://$host:${getMappedPort(API_PORT)}$path"))
             .method(method, HttpRequest.BodyPublishers.noBody())
             .build()
-        val response = http.send(request, HttpResponse.BodyHandlers.ofString())
-        check(response.statusCode() == 200) { "Mailpit $method $path: ${response.statusCode()} ${response.body()}" }
+        val response = http.send(request, bodyHandler)
+        check(response.statusCode() == 200) { "Mailpit $method $path: ${response.statusCode()}" }
         return response.body()
     }
 

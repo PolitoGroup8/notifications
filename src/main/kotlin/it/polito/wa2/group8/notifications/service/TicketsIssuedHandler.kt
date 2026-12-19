@@ -2,6 +2,8 @@ package it.polito.wa2.group8.notifications.service
 
 import it.polito.wa2.group8.notifications.email.EmailComposer
 import it.polito.wa2.group8.notifications.messaging.dto.TicketsIssuedMessage
+import it.polito.wa2.group8.notifications.pdf.TicketsPdfAttachments
+import it.polito.wa2.group8.notifications.pdf.TicketsPdfContent
 import it.polito.wa2.group8.notifications.repository.EmailNotificationsRepository
 import it.polito.wa2.group8.notifications.repository.IncomingMessagesRepository
 import org.slf4j.LoggerFactory
@@ -34,7 +36,8 @@ class InvalidEventException(message: String) : AmqpRejectAndDontRequeueException
  * Everything happens in ONE database transaction:
  *   1. record the event in incoming_messages (or detect that it was already recorded);
  *   2. create the email_notifications row, PENDING, unless the order already has one
- *      (a different event for the same order: eventi.md, "una richiesta email per orderId").
+ *      (a different event for the same order: eventi.md, "una richiesta email per orderId"),
+ *      with the content of the tickets PDF (tickets_pdf) that the sending job will attach.
  * Either both are committed or neither is. If anything fails, the transaction is rolled back,
  * the listener throws, and the broker delivers the message again: since the event was not
  * recorded, it is processed from scratch. If the commit succeeds and the message is then
@@ -49,6 +52,7 @@ class TicketsIssuedHandler(
     private val incomingMessagesRepository: IncomingMessagesRepository,
     private val emailNotificationsRepository: EmailNotificationsRepository,
     private val emailComposer: EmailComposer,
+    private val ticketsPdfAttachments: TicketsPdfAttachments,
 ) {
 
     private val logger = LoggerFactory.getLogger(TicketsIssuedHandler::class.java)
@@ -79,6 +83,7 @@ class TicketsIssuedHandler(
             recipient = email.recipient,
             subject = email.subject,
             body = email.body,
+            ticketsPdf = TicketsPdfContent.from(event.data)?.let(ticketsPdfAttachments::toJson),
         )
         if (emailId == null) {
             // A different event (another eventId) for an order that already has its email.
@@ -111,6 +116,11 @@ class TicketsIssuedHandler(
         if (email.length > MAX_EMAIL_LENGTH || !EMAIL.matches(email)) {
             throw InvalidEventException("TicketsIssued with an invalid customerEmail for order ${event.data.orderId}")
         }
+        // A ticket without its QR code cannot be used to enter: the PDF could not be built.
+        // The key is checked like an S3 object key (at most 1024 characters).
+        if (event.data.tickets.any { it.qrObjectKey.isNullOrBlank() || it.qrObjectKey.length > MAX_OBJECT_KEY_LENGTH }) {
+            throw InvalidEventException("TicketsIssued with a ticket without a valid qrObjectKey for order ${event.data.orderId}")
+        }
     }
 
     companion object {
@@ -121,6 +131,9 @@ class TicketsIssuedHandler(
         // Same limit as the recipient column (varchar(254)): a longer address is invalid data,
         // rejected here instead of failing on the database insert and being retried.
         const val MAX_EMAIL_LENGTH = 254
+
+        // Longest object key of S3, and so of RustFS.
+        const val MAX_OBJECT_KEY_LENGTH = 1024
 
         // Deliberately simple: something@something.something, no spaces, local part <= 64 chars.
         private val EMAIL = Regex("^[^@\\s]{1,64}@[^@\\s]+\\.[^@\\s]+$")

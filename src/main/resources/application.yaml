@@ -79,3 +79,13 @@ notifications:
       initial-backoff: 30s
       multiplier: 2
       max-backoff: 30m
+  rustfs:
+    # Object storage of Tickets, where the QR image of every ticket is uploaded: the sending
+    # job downloads them to build the PDF attached to the email. Same variables as Tickets.
+    endpoint: ${RUSTFS_ENDPOINT:http://localhost:9000}
+    bucket: ${RUSTFS_BUCKET:ticket-qr}
+    # No default: like the database password, the keys must come from .env.
+    access-key: ${RUSTFS_ACCESS_KEY}
+    secret-key: ${RUSTFS_SECRET_KEY}
+    # Limit of one download (the sending job waits meanwhile, with its transaction open).
+    timeout: 5s

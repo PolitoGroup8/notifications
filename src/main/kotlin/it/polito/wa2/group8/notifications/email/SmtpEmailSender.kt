@@ -2,6 +2,7 @@ package it.polito.wa2.group8.notifications.email
 
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.core.io.ByteArrayResource
 import org.springframework.mail.javamail.JavaMailSender
 import org.springframework.mail.javamail.MimeMessageHelper
 import org.springframework.stereotype.Component
@@ -28,11 +29,13 @@ class SmtpEmailSender(
         val message = mailSender.createMimeMessage()
 
         // UTF-8, so accented letters in the subject and in the body are not corrupted.
-        MimeMessageHelper(message, Charsets.UTF_8.name()).apply {
+        // multipart only with attachments: text + one part per file (multipart/mixed).
+        MimeMessageHelper(message, email.attachments.isNotEmpty(), Charsets.UTF_8.name()).apply {
             setFrom(from)
             setTo(email.recipient)
             setSubject(email.subject)
             setText(email.body)
+            email.attachments.forEach { addAttachment(it.filename, ByteArrayResource(it.content), it.contentType) }
         }
 
         // The same on every attempt: if an email is ever sent twice, the two copies are

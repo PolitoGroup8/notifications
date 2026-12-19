@@ -42,6 +42,7 @@ class EmailComposerTest {
         assertTrue("Luogo: Teatro Y, Torino" in email.body)
         assertTrue("Biglietti (2):" in email.body)
         assertTrue("- settore Platea, posto E14" in email.body)
+        assertTrue("In allegato trovi il PDF" in email.body)
     }
 
     @Test
@@ -53,6 +54,7 @@ class EmailComposerTest {
         assertEquals("I tuoi biglietti sono pronti", email.subject)
         assertTrue(email.body.startsWith("Ciao,"))
         assertTrue("ordine ord-2" in email.body)
+        assertFalse("In allegato" in email.body, "no tickets, no PDF to mention")
     }
 
     @Test

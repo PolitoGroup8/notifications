@@ -18,3 +18,9 @@ notifications:
         # The tests call the sending job directly (EmailDispatcher), so that it does not
         # change the emails while other tests are checking them.
         enabled: false
+  rustfs:
+    # Not a real RustFS: enough to start the application. The tests that download QR images
+    # start their own RustFS and override these values.
+    endpoint: http://localhost:9
+    access-key: test-access-key
+    secret-key: test-secret-key
