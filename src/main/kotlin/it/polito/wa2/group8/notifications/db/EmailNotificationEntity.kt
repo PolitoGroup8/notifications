@@ -50,6 +50,10 @@ class EmailNotificationEntity(
     @Column(name = "tickets_pdf", columnDefinition = "jsonb", updatable = false)
     var ticketsPdf: String? = null,
 
+    /** Correlation id of the event, for the logs of the sending job (V4); null in older rows. */
+    @Column(name = "correlation_id", length = 100, updatable = false)
+    var correlationId: String? = null,
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     var status: EmailStatus = EmailStatus.PENDING,

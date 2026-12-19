@@ -1,5 +1,7 @@
 package it.polito.wa2.group8.notifications.dispatch
 
+import it.polito.wa2.group8.notifications.correlation.CorrelationId
+import it.polito.wa2.group8.notifications.db.EmailNotificationEntity
 import it.polito.wa2.group8.notifications.db.EmailStatus
 import it.polito.wa2.group8.notifications.email.EmailSender
 import it.polito.wa2.group8.notifications.email.OutgoingEmail
@@ -52,7 +54,11 @@ class EmailDispatcher(
     fun dispatchNext(): DispatchOutcome? {
         val now = OffsetDateTime.now()
         val email = emailNotificationsRepository.findNextDueForUpdate(now) ?: return null
+        // The id stored with the email: this job runs later and on another thread than the event.
+        return CorrelationId.with(email.correlationId) { attempt(email, now) }
+    }
 
+    private fun attempt(email: EmailNotificationEntity, now: OffsetDateTime): DispatchOutcome {
         email.attempts += 1
         return try {
             val attachments = listOfNotNull(email.ticketsPdf?.let(ticketsPdfAttachments::create))
@@ -68,7 +74,7 @@ class EmailDispatcher(
                 email.status = EmailStatus.FAILED
                 logger.error(
                     "Email {} FAILED after {} attempts (order {}): {}",
-                    email.id, email.attempts, email.orderId, email.lastError,
+                    email.id, email.attempts, email.orderId, withoutAddresses(email.lastError),
                 )
                 DispatchOutcome.FAILED
             } else {
@@ -76,7 +82,7 @@ class EmailDispatcher(
                 email.nextAttemptAt = now.plus(delay)
                 logger.warn(
                     "Email {} not sent (attempt {}), next attempt in {}: {}",
-                    email.id, email.attempts, delay, email.lastError,
+                    email.id, email.attempts, delay, withoutAddresses(email.lastError),
                 )
                 DispatchOutcome.RETRY_SCHEDULED
             }
@@ -87,7 +93,15 @@ class EmailDispatcher(
     private fun describe(e: Exception): String =
         "${e.javaClass.simpleName}: ${e.message ?: "no message"}".take(MAX_ERROR_LENGTH)
 
+    /**
+     * The error as written in the log: a mail server often quotes the address it refuses, and
+     * personal data never goes in the logs. last_error in the database keeps the full text.
+     */
+    private fun withoutAddresses(error: String?): String? = error?.replace(EMAIL_ADDRESS, "<address>")
+
     companion object {
+        private val EMAIL_ADDRESS = Regex("[^\\s<>\"',;:()\\[\\]]+@[^\\s<>\"',;:()\\[\\]]+")
+
         const val MAX_ERROR_LENGTH = 2000
     }
 }

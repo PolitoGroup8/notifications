@@ -61,9 +61,15 @@ class TicketsIssuedHandler(
      * @param event        the event, already converted from JSON.
      * @param rawPayload   the JSON exactly as received, stored in incoming_messages.
      * @param amqpMessageId the AMQP message-id, used as deduplication key if the event has no eventId.
+     * @param correlationId stored with the email, for the logs of the sending job.
      */
     @Transactional
-    fun handle(event: TicketsIssuedMessage, rawPayload: String, amqpMessageId: String?): HandleOutcome {
+    fun handle(
+        event: TicketsIssuedMessage,
+        rawPayload: String,
+        amqpMessageId: String?,
+        correlationId: String,
+    ): HandleOutcome {
         validate(event)
 
         val externalId = event.eventId?.takeIf { it.isNotBlank() }
@@ -84,6 +90,7 @@ class TicketsIssuedHandler(
             subject = email.subject,
             body = email.body,
             ticketsPdf = TicketsPdfContent.from(event.data)?.let(ticketsPdfAttachments::toJson),
+            correlationId = correlationId,
         )
         if (emailId == null) {
             // A different event (another eventId) for an order that already has its email.
@@ -95,9 +102,10 @@ class TicketsIssuedHandler(
             return HandleOutcome.DUPLICATE_ORDER
         }
 
+        // No email address: personal data never goes in the logs, the order id is enough to find it.
         logger.info(
-            "TicketsIssued accepted: eventId={}, orderId={}, {} ticket(s), email PENDING for {}",
-            externalId, event.data.orderId, event.data.tickets.size, email.recipient,
+            "TicketsIssued accepted: eventId={}, orderId={}, {} ticket(s), email {} PENDING",
+            externalId, event.data.orderId, event.data.tickets.size, emailId,
         )
         return HandleOutcome.ACCEPTED
     }

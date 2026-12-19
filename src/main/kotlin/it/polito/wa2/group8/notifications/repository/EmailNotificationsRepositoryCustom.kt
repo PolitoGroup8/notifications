@@ -24,6 +24,7 @@ interface EmailNotificationsRepositoryCustom {
      * status, attempts, next_attempt_at and created_at take the column defaults (PENDING, 0, now).
      *
      * @param ticketsPdf content of the tickets PDF as JSON (column tickets_pdf), null for no attachment.
+     * @param correlationId for the logs of the sending job (column correlation_id).
      */
     fun insertIfNoEmailForOrder(
         incomingMessageId: UUID,
@@ -32,6 +33,7 @@ interface EmailNotificationsRepositoryCustom {
         subject: String,
         body: String,
         ticketsPdf: String? = null,
+        correlationId: String? = null,
     ): UUID?
 }
 
@@ -46,15 +48,17 @@ class EmailNotificationsRepositoryCustomImpl(
         subject: String,
         body: String,
         ticketsPdf: String?,
+        correlationId: String?,
     ): UUID? =
         jdbc.query(
             """
-            INSERT INTO email_notifications (incoming_message_id, order_id, recipient, subject, body, tickets_pdf)
-            VALUES (?, ?, ?, ?, ?, ?::jsonb)
+            INSERT INTO email_notifications
+                (incoming_message_id, order_id, recipient, subject, body, tickets_pdf, correlation_id)
+            VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
             ON CONFLICT (order_id) DO NOTHING
             RETURNING id
             """.trimIndent(),
             { rs, _ -> rs.getObject("id", UUID::class.java) },
-            incomingMessageId, orderId, recipient, subject, body, ticketsPdf,
+            incomingMessageId, orderId, recipient, subject, body, ticketsPdf, correlationId,
         ).firstOrNull()
 }
