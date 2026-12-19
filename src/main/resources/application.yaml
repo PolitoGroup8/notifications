@@ -48,6 +48,12 @@ spring:
           timeout: 5000
           writetimeout: 5000
 
+logging:
+  pattern:
+    # Every log line shows the correlation id of the event, email or request being handled
+    # (package correlation); empty brackets when there is none.
+    correlation: "[%X{correlationId:-}] "
+
 notifications:
   messaging:
     # Exchange and routing key on which Tickets publishes TICKETS_ISSUED.

@@ -100,6 +100,7 @@ routing key `tickets.issued`, property `content_type` = `application/json`, payl
   "type": "TICKETS_ISSUED",
   "version": 1,
   "producer": "tickets",
+  "correlationId": "0b1c2d3e-5a0f-4c39-9d2c-8f6f1c9f3a10",
   "occurredAt": "2026-11-25T17:00:00Z",
   "data": {
     "orderId": "ordine-1",
@@ -124,6 +125,26 @@ without breaking Notifications.
 Every ticket must have its `qrObjectKey`, the key of its QR image in the RustFS bucket of
 Tickets: a ticket without it could not be used to enter, so the event is rejected (dead letter
 queue).
+
+## Correlation id
+
+One id follows a purchase through all the services: searching for it in the logs of each one
+shows the whole story of that purchase. It is only for the logs: duplicates are recognised by
+`eventId`, not by this.
+
+| Where | How |
+|---|---|
+| Events | field `correlationId` of the message, next to `eventId` |
+| HTTP | header `X-Correlation-Id`, in the request and in the response |
+| Logs | in square brackets in every line, e.g. `[0b1c2d3e-...] ... TicketsIssued accepted` |
+| Sending job | column `correlation_id` of `email_notifications`: the email is sent later, when the event is gone |
+
+If it is missing, or has characters other than letters, digits, `.`, `_`, `-`, or is longer than
+100, Notifications creates a new one (package `correlation`).
+
+Personal data never goes in the logs: emails are identified by row id and order id, and the
+addresses quoted in the errors of the mail server are masked (`last_error` keeps the full text).
+The only exception is the `log` sender, which exists to show the email during development.
 
 ## Sending job
 
@@ -259,6 +280,7 @@ event (same `eventId`) and the same order (different `eventId`).
 | `incoming_message_id` | FK to the event that generated the email |
 | `order_id` | order the email refers to |
 | `recipient`, `subject`, `body` | the email (lengths as in `EmailRequest` of `notifications.yaml`) |
+| `correlation_id` | correlation id of the event, for the logs of the sending job |
 | `tickets_pdf` | what the attached PDF shows (JSONB: event, seats, `qrObjectKey` of each ticket), `NULL` = no attachment |
 | `status` | `PENDING`, `SENT`, `FAILED` |
 | `attempts` | sending attempts made so far |

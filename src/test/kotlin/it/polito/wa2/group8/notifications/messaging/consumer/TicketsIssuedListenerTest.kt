@@ -17,6 +17,7 @@ import org.awaitility.kotlin.untilAsserted
 import org.awaitility.kotlin.untilNotNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.amqp.core.AmqpAdmin
 import org.springframework.amqp.core.Message
 import org.springframework.amqp.core.MessageBuilder
@@ -24,13 +25,17 @@ import org.springframework.amqp.core.MessageProperties
 import org.springframework.amqp.rabbit.core.RabbitTemplate
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -42,6 +47,7 @@ import kotlin.test.assertTrue
 @SpringBootTest
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration::class)
+@ExtendWith(OutputCaptureExtension::class)
 class TicketsIssuedListenerTest {
 
     @Autowired private lateinit var rabbitTemplate: RabbitTemplate
@@ -85,6 +91,38 @@ class TicketsIssuedListenerTest {
         assertEquals("ord-1", pdf.orderId)
         assertEquals("Concerto X", pdf.event?.title)
         assertEquals(PdfTicket("tkt-1", "tickets/tkt-1/qr.png", "E14", "Platea"), pdf.tickets.single())
+    }
+
+    @Test
+    fun `the correlation id of the event is stored with the email and written in the logs`(output: CapturedOutput) {
+        publish(ticketsIssuedJson(eventId = "evt-corr", orderId = "ord-corr", correlationId = "corr-buy-1"))
+
+        await atMost timeout untilAsserted {
+            assertEquals("corr-buy-1", emailNotificationsRepository.findByOrderId("ord-corr").single().correlationId)
+        }
+        await atMost timeout untilAsserted {
+            val line = output.lines().single { "accepted: eventId=evt-corr" in it }
+            assertTrue("[corr-buy-1]" in line)
+        }
+        assertFalse("mario@example.com" in output.all, "no personal data in the logs")
+    }
+
+    @Test
+    fun `without a correlation id a new one is created`() {
+        publish(ticketsIssuedJson(eventId = "evt-no-corr", orderId = "ord-no-corr"))
+
+        await atMost timeout untilAsserted {
+            UUID.fromString(emailNotificationsRepository.findByOrderId("ord-no-corr").single().correlationId)
+        }
+    }
+
+    @Test
+    fun `an event that is refused is logged with its correlation id`(output: CapturedOutput) {
+        publish(ticketsIssuedJson(eventId = "evt-refused", orderId = "ord-refused", version = 2, correlationId = "corr-refused"))
+
+        assertDeadLettered()
+        val line = output.lines().first { "not handled: eventId=evt-refused" in it }
+        assertTrue("[corr-refused]" in line && "Unsupported TicketsIssued version 2" in line)
     }
 
     @Test
@@ -201,7 +239,7 @@ class TicketsIssuedListenerTest {
         // Called directly: it must fail as InvalidEventException (not retried, straight to the
         // DLQ), not as a database error on the insert (retried as if it were temporary).
         assertFailsWith<InvalidEventException> {
-            ticketsIssuedHandler.handle(event, rawPayload = "{}", amqpMessageId = null)
+            ticketsIssuedHandler.handle(event, rawPayload = "{}", amqpMessageId = null, correlationId = "corr-1")
         }
         assertEquals(0, incomingMessagesRepository.count())
     }
@@ -245,14 +283,17 @@ class TicketsIssuedListenerTest {
         email: String = "mario@example.com",
         customerName: String? = "Mario Rossi",
         qrObjectKey: String? = "tickets/tkt-1/qr.png",
+        correlationId: String? = null,
     ): String {
         val eventIdField = if (eventId != null) "\"eventId\": \"$eventId\"," else ""
         // Tickets adds customerName only when it is known
         val customerNameField = if (customerName != null) "\"customerName\": \"$customerName\"," else ""
+        val correlationIdField = if (correlationId != null) "\"correlationId\": \"$correlationId\"," else ""
         val qrObjectKeyField = if (qrObjectKey != null) "\"qrObjectKey\": \"$qrObjectKey\"," else ""
         return """
             {
               $eventIdField
+              $correlationIdField
               "type": "$type",
               "version": $version,
               "producer": "tickets",

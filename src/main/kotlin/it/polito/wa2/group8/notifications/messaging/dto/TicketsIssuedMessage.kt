@@ -12,6 +12,7 @@ import java.time.Instant
  *   "type": "TICKETS_ISSUED",
  *   "version": 1,
  *   "producer": "tickets",
+ *   "correlationId": "0b1c...",                     (the same in all the events of a purchase)
  *   "occurredAt": "2026-11-25T17:00:00Z",
  *   "data": {
  *     "orderId": "ordine-1",
@@ -38,6 +39,8 @@ data class TicketsIssuedMessage(
     val version: Int,
     val occurredAt: Instant? = null,
     val producer: String? = null,
+    /** Follows the purchase through all the services, for the logs; created here if missing. */
+    val correlationId: String? = null,
     val data: TicketsIssuedData,
 )
 

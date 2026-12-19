@@ -160,6 +160,7 @@ class TicketsPdfEmailTest {
             ),
             rawPayload = "{}",
             amqpMessageId = null,
+            correlationId = "corr-$orderId",
         )
         makeDue()
         return emailNotificationsRepository.findByOrderId(orderId).single().id
