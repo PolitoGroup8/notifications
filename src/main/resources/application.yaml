@@ -13,6 +13,16 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/ticketing}
+          # Separate from the issuer: in Docker the keys are at http://keycloak:8080, but the
+          # tokens still say localhost.
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/ticketing/protocol/openid-connect/certs}
+          # Without this line a token issued for another application would be accepted.
+          audiences: ticketing-api
   rabbitmq:
     listener:
       simple:

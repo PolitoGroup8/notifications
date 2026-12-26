@@ -26,6 +26,9 @@ dependencies {
     // JSON <-> Kotlin data classes (constructor parameters, nullability, default values)
     implementation("tools.jackson.module:jackson-module-kotlin")
 
+    // tokens of Keycloak
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
+
     // persistence: incoming_messages (duplicates) and email_notifications (history + retry queue)
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     runtimeOnly("org.postgresql:postgresql")
