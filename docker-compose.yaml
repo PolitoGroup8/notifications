@@ -43,6 +43,10 @@ services:
   notifications-mailpit:
     image: axllent/mailpit:v1.33.1
     container_name: notifications-mailpit
+    environment:
+      # No DNS lookup of who connects: with a slow DNS it takes longer than the 5 s
+      # Notifications waits for, and the email leaves only at the next attempt.
+      MP_SMTP_DISABLE_RDNS: "true"
     ports:
       - "127.0.0.1:1025:1025"
       - "127.0.0.1:8025:8025"

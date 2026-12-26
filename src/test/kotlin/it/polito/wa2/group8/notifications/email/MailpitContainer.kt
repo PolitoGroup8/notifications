@@ -21,6 +21,7 @@ class MailpitContainer : GenericContainer<MailpitContainer>("axllent/mailpit:v1.
 
     init {
         withExposedPorts(SMTP_PORT, API_PORT)
+        withEnv("MP_SMTP_DISABLE_RDNS", "true") // as in docker-compose.yaml
         waitingFor(Wait.forHttp("/readyz").forPort(API_PORT))
     }
 
