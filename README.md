@@ -64,6 +64,16 @@ Both responses carry `Cache-Control: no-store`.
 curl.exe -i http://localhost:8082/api/v1/health
 ```
 
+## Authentication
+
+Only `GET /api/v1/health` is open. Any other request is refused, because Notifications gets its
+work from RabbitMQ: `401` if the token of Keycloak is missing or not valid (signature, issuer,
+audience `ticketing-api`, expiry), `403` if it is valid.
+
+**A new endpoint is closed until it has a rule in `security/SecurityConfig.kt`.** Add its row to
+`SecurityTest` too. Keycloak is not needed to run the service; it is in the `configuration`
+repository, whose README lists the test users and shows how to get a token.
+
 ## Messaging
 
 Notifications declares its RabbitMQ objects from code at start-up (`RabbitConfig`):
