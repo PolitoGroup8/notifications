@@ -13,6 +13,16 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/ticketing}
+          # Separate from the issuer: in Docker the keys are at http://keycloak:8080, but the
+          # tokens still say localhost.
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/ticketing/protocol/openid-connect/certs}
+          # Without this line a token issued for another application would be accepted.
+          audiences: ticketing-api
   rabbitmq:
     listener:
       simple:
@@ -21,29 +31,58 @@ spring:
         default-requeue-rejected: false
         retry:
           # A failing message is retried in the listener a few times (e.g. database briefly
-          # unavailable), then rejected: the broker moves it to the dead letter queue.
+          # unavailable), then moved to the dead letter queue (RabbitConfig, deadLetterRecoverer).
           enabled: true
           max-retries: 2
           initial-interval: 1s
           multiplier: 2
+  mail:
+    # SMTP server, used only when notifications.email.sender is "smtp".
+    # The defaults are Mailpit of docker-compose.yaml.
+    host: ${NOTIFICATIONS_SMTP_HOST:localhost}
+    port: ${NOTIFICATIONS_SMTP_PORT:1025}
+    username: ${NOTIFICATIONS_SMTP_USERNAME:}
+    password: ${NOTIFICATIONS_SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          # Login and encryption: off for Mailpit, on for a real server (e.g. Gmail).
+          # "required" refuses to send, instead of sending in clear, if the server has no TLS.
+          auth: ${NOTIFICATIONS_SMTP_SECURE:false}
+          starttls:
+            enable: ${NOTIFICATIONS_SMTP_SECURE:false}
+            required: ${NOTIFICATIONS_SMTP_SECURE:false}
+          # Without these the client waits forever for a server that does not answer, and the
+          # sending job keeps its database transaction open meanwhile (milliseconds).
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+logging:
+  pattern:
+    # Every log line shows the correlation id of the event, email or request being handled
+    # (package correlation); empty brackets when there is none.
+    correlation: "[%X{correlationId:-}] "
 
 notifications:
   messaging:
     # Exchange and routing key on which Tickets publishes TICKETS_ISSUED.
     tickets-exchange: tickets-events
     tickets-issued-routing-key: tickets.issued
-    # Owned by Notifications.
-    tickets-issued-queue: notifications.tickets-issued
+    # Read by Notifications. Tickets and the rabbitMQ repository declare this queue too.
+    tickets-issued-queue: notifications.ticket-issued
     dead-letter-exchange: notifications.dlx
-    tickets-issued-dlq: notifications.tickets-issued.dlq
+    tickets-issued-dlq: notifications.ticket-issued.dlq
   health:
     # Time limit of each check of GET /api/v1/health (database, broker): a dependency that
     # does not answer in time counts as down, so the endpoint answers 503 quickly.
     check-timeout: 2s
   email:
-    # How emails leave the service: "log" writes them to the log (development).
-    # A real SMTP sender (e.g. Mailpit) will be selected here.
-    sender: log
+    # How emails leave the service: "log" writes them to the log, "smtp" sends them through
+    # the server in spring.mail above.
+    sender: ${NOTIFICATIONS_EMAIL_SENDER:log}
+    # Sender address shown to the customer. Gmail requires the address of its own account.
+    from: ${NOTIFICATIONS_EMAIL_FROM:no-reply@ticketing.example}
     dispatch:
       scheduler:
         enabled: true
@@ -56,3 +95,13 @@ notifications:
       initial-backoff: 30s
       multiplier: 2
       max-backoff: 30m
+  rustfs:
+    # Object storage of Tickets, where the QR image of every ticket is uploaded: the sending
+    # job downloads them to build the PDF attached to the email. Same variables as Tickets.
+    endpoint: ${RUSTFS_ENDPOINT:http://localhost:9000}
+    bucket: ${RUSTFS_BUCKET:ticket-qr}
+    # No default: like the database password, the keys must come from .env.
+    access-key: ${RUSTFS_ACCESS_KEY}
+    secret-key: ${RUSTFS_SECRET_KEY}
+    # Limit of one download (the sending job waits meanwhile, with its transaction open).
+    timeout: 5s

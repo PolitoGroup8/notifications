@@ -7,9 +7,8 @@ import org.springframework.stereotype.Component
 /**
  * Development sender: writes the email to the log instead of sending it.
  *
- * Active when notifications.email.sender = log (the default). A real sender (e.g. SMTP to
- * Mailpit) will be another EmailSender enabled by a different value of the same property,
- * so exactly one of them exists at a time.
+ * Active when notifications.email.sender = log (the default). SmtpEmailSender is enabled by
+ * another value of the same property, so exactly one of them exists at a time.
  *
  * Only for local development: it logs the recipient and the content of the email.
  */
@@ -20,9 +19,11 @@ class LoggingEmailSender : EmailSender {
     private val logger = LoggerFactory.getLogger(LoggingEmailSender::class.java)
 
     override fun send(email: OutgoingEmail) {
+        // Attachments: only name, type and size. The tickets PDF contains the QR codes,
+        // the credentials to enter, which must never end up in a log.
         logger.info(
-            "EMAIL (not really sent: log sender)\nMessage-ID: {}\nTo: {}\nSubject: {}\n\n{}",
-            email.id, email.recipient, email.subject, email.body,
+            "EMAIL (not really sent: log sender)\nMessage-ID: {}\nTo: {}\nSubject: {}\nAttachments: {}\n\n{}",
+            email.id, email.recipient, email.subject, email.attachments.ifEmpty { "none" }, email.body,
         )
     }
 }

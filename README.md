@@ -4,22 +4,27 @@ Sends the confirmation email to the customer when the tickets of an order have b
 
 - **Stack:** Kotlin 2.3, Spring Boot 4.1, PostgreSQL 17, RabbitMQ.
 - **Input:** the `TICKETS_ISSUED` event published by Tickets on RabbitMQ (asynchronous only).
-- **Output:** an email to the customer. For now the email is written to the log; a real
-  SMTP server (e.g. Mailpit in docker compose) can be plugged in later by configuration only.
+- **Output:** an email to the customer, sent through an SMTP server: Mailpit (in docker
+  compose) in development, a real one by changing only the configuration. See [Email](#email).
+  Attached, a PDF with one page per ticket and its QR code, read from the RustFS bucket of
+  Tickets. See [Tickets PDF](#tickets-pdf).
 
 ## Running the project locally
 
 Requirements: Docker running, JDK 21 (Gradle is downloaded by the wrapper).
 
-1. Start RabbitMQ from the `rabbitMQ` repository (`docker compose up -d` there).
+1. Start RabbitMQ from the `rabbitMQ` repository (`docker compose up -d` there), and RustFS
+   from the `tickets` repository (`docker compose up -d rustfs rustfs-init` there, or the whole
+   Tickets service), which holds the QR images.
 2. In this repository, create the `.env` file from the template and fill in the values.
-   `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS` must match `rabbitMQ/.env`.
+   `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS` must match `rabbitMQ/.env`, the `RUSTFS_*`
+   variables must match `tickets/.env`.
 
    ```powershell
    Copy-Item .env.example .env
    ```
 
-3. Start the database (PostgreSQL + pgAdmin):
+3. Start the database (PostgreSQL + pgAdmin) and Mailpit:
 
    ```powershell
    docker compose up -d
@@ -40,6 +45,7 @@ Requirements: Docker running, JDK 21 (Gradle is downloaded by the wrapper).
 | Application | `http://localhost:8082` |
 | PostgreSQL | `localhost:5434` |
 | pgAdmin | `http://localhost:5052` (server host: `notifications-db`) |
+| Mailpit (emails received) | `http://localhost:8025` |
 
 ## Health
 
@@ -58,6 +64,16 @@ Both responses carry `Cache-Control: no-store`.
 curl.exe -i http://localhost:8082/api/v1/health
 ```
 
+## Authentication
+
+Only `GET /api/v1/health` is open. Any other request is refused, because Notifications gets its
+work from RabbitMQ: `401` if the token of Keycloak is missing or not valid (signature, issuer,
+audience `ticketing-api`, expiry), `403` if it is valid.
+
+**A new endpoint is closed until it has a rule in `security/SecurityConfig.kt`.** Add its row to
+`SecurityTest` too. Keycloak is not needed to run the service; it is in the `configuration`
+repository, whose README lists the test users and shows how to get a token.
+
 ## Messaging
 
 Notifications declares its RabbitMQ objects from code at start-up (`RabbitConfig`):
@@ -65,9 +81,9 @@ Notifications declares its RabbitMQ objects from code at start-up (`RabbitConfig
 | Object | Name | Notes |
 |---|---|---|
 | Exchange (Tickets) | `tickets-events` | `direct` (like the other exchanges of the project), durable; Tickets publishes `TICKETS_ISSUED` here |
-| Queue | `notifications.tickets-issued` | bound to `tickets-events` with routing key `tickets.issued` |
+| Queue | `notifications.ticket-issued` | bound to `tickets-events` with routing key `tickets.issued`; declared in the same way by Tickets and by the `rabbitMQ` repository, so no event is lost if they start first |
 | Dead letter exchange | `notifications.dlx` | `direct` |
-| Dead letter queue | `notifications.tickets-issued.dlq` | messages Notifications gave up on, kept for inspection |
+| Dead letter queue | `notifications.ticket-issued.dlq` | messages Notifications gave up on, kept for inspection |
 
 Names can be changed in `application.yaml` (`notifications.messaging.*`).
 
@@ -78,7 +94,7 @@ What happens to a `TICKETS_ISSUED` message:
 | Valid, first delivery | event recorded in `incoming_messages` + email `PENDING` in `email_notifications`, in one transaction |
 | Same `eventId` again | recognised as duplicate, nothing created, message acknowledged |
 | Different `eventId`, but the order already has its email | event recorded, no second email (one email per order), message acknowledged |
-| Not valid JSON, unsupported `type`/`version`, missing or invalid `orderId`/`customerEmail` | rejected, moved to the dead letter queue |
+| Not valid JSON, unsupported `type`/`version`, missing or invalid `orderId`/`customerEmail` | moved to the dead letter queue |
 | Temporary error (e.g. database unavailable) | retried in the listener (3 attempts), then moved to the dead letter queue |
 
 ### Message format
@@ -94,6 +110,7 @@ routing key `tickets.issued`, property `content_type` = `application/json`, payl
   "type": "TICKETS_ISSUED",
   "version": 1,
   "producer": "tickets",
+  "correlationId": "0b1c2d3e-5a0f-4c39-9d2c-8f6f1c9f3a10",
   "occurredAt": "2026-11-25T17:00:00Z",
   "data": {
     "orderId": "ordine-1",
@@ -115,8 +132,29 @@ Required: `type` (`TICKETS_ISSUED`), `version` (`1`), `data.orderId`, `data.cust
 `customerName` only when known), and unknown fields are ignored, so Tickets can add fields
 without breaking Notifications.
 
-`qrObjectKey` is read but not used yet: the email is written to the log, so the QR images
-(in the private RustFS bucket of Tickets) are not attached.
+Every ticket must have its `qrObjectKey`, the key of its QR image in the RustFS bucket of
+Tickets: a ticket without it could not be used to enter, so the event is rejected (dead letter
+queue).
+
+## Correlation id
+
+One id follows a purchase through all the services: searching for it in the logs of each one
+shows the whole story of that purchase. It is only for the logs: duplicates are recognised by
+`eventId`, not by this.
+
+| Where | How |
+|---|---|
+| Events | field `correlationId` of the message, next to `eventId` |
+| HTTP | header `X-Correlation-Id`, in the request and in the response |
+| Logs | in square brackets in every line, e.g. `[0b1c2d3e-...] ... TicketsIssued accepted` |
+| Sending job | column `correlation_id` of `email_notifications`: the email is sent later, when the event is gone |
+
+If it is missing, or has characters other than letters, digits, `.`, `_`, `-`, or is longer than
+100, Notifications creates a new one (package `correlation`).
+
+Personal data never goes in the logs: emails are identified by row id and order id, and the
+addresses quoted in the errors of the mail server are masked (`last_error` keeps the full text).
+The only exception is the `log` sender, which exists to show the email during development.
 
 ## Sending job
 
@@ -125,13 +163,10 @@ whose `next_attempt_at` has passed, oldest first, **one email per transaction**:
 
 1. lock the next due email with `SELECT ... FOR UPDATE SKIP LOCKED` (a second instance of
    Notifications skips it and takes another one, so no email is sent by two jobs at once);
-2. hand it to the `EmailSender`;
+2. build the tickets PDF (QR images downloaded from RustFS) and hand the email to the `EmailSender`;
 3. success → `SENT` with `sent_at`; failure → `attempts + 1`, `last_error`, and
    `next_attempt_at` moved later (30 s, 1 min, 2 min, 4 min); after the 5th failed attempt → `FAILED`;
 4. commit.
-
-For now the sender writes the email to the log (`notifications.email.sender: log`); an SMTP
-sender (Mailpit) will be selected with the same property.
 
 The mail server is not part of the database transaction: if the service stops after sending
 an email and before the commit, that email is sent again at restart (at-least-once delivery).
@@ -146,13 +181,65 @@ be used as `Message-ID`, so the two copies are recognisable as the same message.
 | `max-attempts` | `5` | attempts per email, the first one included |
 | `initial-backoff`, `multiplier`, `max-backoff` | `30s`, `2`, `30m` | waits between attempts |
 
+## Email
+
+`NOTIFICATIONS_EMAIL_SENDER` in `.env` selects how emails leave the service:
+
+| Value | Effect |
+|---|---|
+| `log` (default if missing) | the email is only written to the log |
+| `smtp` | the email is sent through the SMTP server of the variables below |
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NOTIFICATIONS_SMTP_HOST`, `NOTIFICATIONS_SMTP_PORT` | `localhost`, `1025` | SMTP server (the default is Mailpit) |
+| `NOTIFICATIONS_EMAIL_FROM` | `no-reply@ticketing.example` | sender address |
+| `NOTIFICATIONS_SMTP_SECURE` | `false` | `true` = login and mandatory encryption (STARTTLS) |
+| `NOTIFICATIONS_SMTP_USERNAME`, `NOTIFICATIONS_SMTP_PASSWORD` | empty | login, only with `SECURE=true` |
+
+**Mailpit** (started by `docker compose up -d`) accepts every email without delivering it, and
+shows it at `http://localhost:8025`: no email can reach a real person by mistake.
+
+**A real server**, e.g. Gmail: host `smtp.gmail.com`, port `587`, `SECURE=true`, the Gmail
+address as username and sender, and an *app password* (not the account password) as password.
+Only in the local `.env`, never committed.
+
+If the server is down or refuses the email, the sending job tries again later. `SENT` means
+that the server has accepted the email, not that the customer has received it.
+
+## Tickets PDF
+
+The confirmation email carries `biglietti-<orderId>.pdf`: one A4 page per ticket, with the
+event, the date, the place, sector and seat, the holder and the QR code to show at the entrance.
+
+- When the event is accepted, Notifications stores **what** the PDF will show (column
+  `tickets_pdf`): event, seats and, for every ticket, the `qrObjectKey`. Not the images.
+- The sending job builds the PDF **at every attempt**: it downloads the QR images from RustFS
+  (S3 API, read only), draws the pages (Apache PDFBox) and attaches the file. If RustFS is down
+  or an image is missing, the attempt fails and is retried like an SMTP failure: the email
+  never leaves without its tickets.
+- The QR code is the credential that lets its holder in: Notifications keeps no copy of the
+  images or of the PDF, and the log sender writes only name and size of the attachment.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RUSTFS_ENDPOINT` | `http://localhost:9000` | RustFS S3 API (in docker compose: `http://rustfs:9000`) |
+| `RUSTFS_BUCKET` | `ticket-qr` | bucket where Tickets uploads the QR images |
+| `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | none, required | credentials, the same as in `tickets/.env` |
+
+The PDF uses the standard PDF font (Helvetica): accented Latin letters are printed, any other
+character (e.g. Chinese, emoji) becomes `?`.
+
+To try it by hand without Tickets, upload a PNG to the bucket from the RustFS console
+(`http://localhost:9001`) under the key used in the message, e.g. `tickets/<ticketId>/qr.png`.
+
 ## Tests
 
 ```powershell
 .\gradlew.bat test
 ```
 
-The tests start their own PostgreSQL and RabbitMQ with Testcontainers (profile `test`):
+The tests start their own PostgreSQL, RabbitMQ, Mailpit and RustFS with Testcontainers (profile `test`):
 Docker must be running, the `.env` file is not needed.
 
 ### Continuous integration
@@ -203,6 +290,8 @@ event (same `eventId`) and the same order (different `eventId`).
 | `incoming_message_id` | FK to the event that generated the email |
 | `order_id` | order the email refers to |
 | `recipient`, `subject`, `body` | the email (lengths as in `EmailRequest` of `notifications.yaml`) |
+| `correlation_id` | correlation id of the event, for the logs of the sending job |
+| `tickets_pdf` | what the attached PDF shows (JSONB: event, seats, `qrObjectKey` of each ticket), `NULL` = no attachment |
 | `status` | `PENDING`, `SENT`, `FAILED` |
 | `attempts` | sending attempts made so far |
 | `last_error` | error of the last failed attempt |

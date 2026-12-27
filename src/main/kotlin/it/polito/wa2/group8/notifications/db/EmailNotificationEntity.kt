@@ -6,6 +6,8 @@ import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.type.SqlTypes
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -39,6 +41,18 @@ class EmailNotificationEntity(
 
     @Column(name = "body", nullable = false, length = 10000, updatable = false)
     var body: String,
+
+    /**
+     * What the tickets PDF attached to the email shows (TicketsPdfContent as JSON, V3); null if
+     * the email has no attachment. Kept as text: TicketsPdfAttachments reads it.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "tickets_pdf", columnDefinition = "jsonb", updatable = false)
+    var ticketsPdf: String? = null,
+
+    /** Correlation id of the event, for the logs of the sending job (V4); null in older rows. */
+    @Column(name = "correlation_id", length = 100, updatable = false)
+    var correlationId: String? = null,
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)

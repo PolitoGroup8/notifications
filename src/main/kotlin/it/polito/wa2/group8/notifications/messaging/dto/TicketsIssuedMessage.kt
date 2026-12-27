@@ -12,6 +12,7 @@ import java.time.Instant
  *   "type": "TICKETS_ISSUED",
  *   "version": 1,
  *   "producer": "tickets",
+ *   "correlationId": "0b1c...",                     (the same in all the events of a purchase)
  *   "occurredAt": "2026-11-25T17:00:00Z",
  *   "data": {
  *     "orderId": "ordine-1",
@@ -38,6 +39,8 @@ data class TicketsIssuedMessage(
     val version: Int,
     val occurredAt: Instant? = null,
     val producer: String? = null,
+    /** Follows the purchase through all the services, for the logs; created here if missing. */
+    val correlationId: String? = null,
     val data: TicketsIssuedData,
 )
 
@@ -62,8 +65,8 @@ data class EventInfo(
  * One issued ticket. Only what the email uses is read.
  *
  * @property qrObjectKey key of the QR image in the private RustFS bucket of Tickets
- *                       (tickets/<ticketId>/qr.png). Not used yet: the email is written to the
- *                       log, so there is nothing to attach; kept for the attachments.
+ *                       (tickets/<ticketId>/qr.png): required, the image goes in the PDF attached
+ *                       to the email.
  * @property sector      name of the sector (e.g. "platea").
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
